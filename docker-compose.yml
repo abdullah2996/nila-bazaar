@@ -1,0 +1,57 @@
+# Runs the whole store on your PC:   docker compose up --build
+#   frontend  -> http://localhost:8080
+#   backend   -> http://localhost:3000
+# The database is not published on a port, so it can never clash with a PostgreSQL you already have installed.
+name: nila-bazaar
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nila_local_password}
+      POSTGRES_DB: nila_bazaar
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nila_bazaar"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build: ./backend
+    image: nila-bazaar-backend:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy   # wait until PostgreSQL accepts connections
+    environment:
+      PORT: 3000
+      DB_HOST: db                    # the service name above is the host name inside Docker
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-nila_local_password}
+      DB_NAME: nila_bazaar
+      # local-only secrets. On the real server they are set as secret environment variables.
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local-only-access-secret-change-me-0123456789abcdef}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-local-only-refresh-secret-change-me-fedcba9876543210}
+      RUN_SEED: "true"               # add demo data on start (skipped if the tables already have data)
+    ports:
+      - "3000:3000"
+
+  frontend:
+    build: ./frontend
+    image: nila-bazaar-frontend:local
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      # the address the BROWSER uses to reach the backend
+      API_URL: http://localhost:3000
+    ports:
+      - "8080:80"
+
+volumes:
+  db-data:

@@ -1,0 +1,20 @@
+/* only the brand colours and a few small helpers; layout comes from react-bootstrap */
+:root {
+  --cobalt: #1f3a93;
+  --cobalt-dark: #132565;
+  --marigold: #f5b301;
+}
+
+.nb-nav { background: var(--cobalt-dark); box-shadow: 0 2px 0 var(--marigold); }
+.brand-dot { width: 16px; height: 16px; background: var(--marigold); transform: rotate(45deg); display: inline-block; border-radius: 3px; margin-right: 8px; }
+.hero { background: var(--cobalt); color: #fff; }
+.band { background: #e8eefc; }
+.btn-gold { background: var(--marigold); border-color: var(--marigold); color: #101a33; font-weight: 700; }
+.btn-gold:hover { background: #ffc933; border-color: #ffc933; color: #101a33; }
+.product-emoji { font-size: 4rem; text-align: center; background: #e8eefc; padding: 1rem 0; }
+.cursor-pointer { cursor: pointer; }
+.cat-tile:hover { border-color: var(--marigold); box-shadow: 4px 4px 0 var(--marigold); }
+.stars { color: var(--marigold); letter-spacing: 1px; }
+.star-pick { cursor: pointer; color: #ccc; }
+.star-pick.on { color: var(--marigold); }
+.avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--cobalt); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
