@@ -1,161 +1,173 @@
-# Lab 13 - Deploy with Docker and CI/CD (step by step)
+# Lab 13 - Deploy with Docker and CI/CD (step by step, no credit card)
 
-Total time the first time: about 1 to 1.5 hours (most of it is waiting for downloads and builds).
+Time the first time: about 1.5 hours (most of it waiting for Docker and builds).
 
 ```
-your PC                GitHub                                   Render (free)
---------               ------------------------------------     ----------------------
-git push  ---------->  Actions pipeline:                        Postgres database
-                       1 backend-ci  (build + test, PostgreSQL) Backend  (Docker image)
-                       2 frontend-ci (build)                    Frontend (Docker image)
-                       3 stack-test  (docker compose, all up)        ^
-                       4 docker-publish -> images in ghcr.io ------- pulls the new image
-                       5 deploy -> Render deploy hook ------------->
+your PC             GitHub Actions pipeline                                   Free hosting (no card)
+-------             ---------------------------------------------------       ----------------------
+git push  ------->  1 backend-ci   build + test with PostgreSQL
+                    2 frontend-ci  build
+                    3 stack-test   docker compose: whole stack, tested
+                    4 docker-publish  images -> ghcr.io
+                    5 release      moves branch "release" to the tested commit --> SnapDeploy builds the Dockerfiles
+                    6 verify       checks that the live site answers                  and runs both containers
+                                                                                   Neon = the PostgreSQL database
 ```
+
+Free services used: **Docker Desktop**, **GitHub** + **GitHub Actions** + **GitHub Container Registry**,
+**Neon** (database) and **SnapDeploy** (runs the two containers). None of them asks for a card.
 
 ---------------------------------------------------------------------------------------------
 
-## PART 0 - One time checks (5 min)
+## STEP 1 - Install Docker Desktop (20 min, one time)
 
-You need: **Docker Desktop**, **Git**, a **GitHub** account. Open PowerShell:
-
+1. Download **Docker Desktop for Windows (AMD64)** from docker.com/products/docker-desktop and install it (keep "Use WSL 2" ticked).
+2. Restart the PC when asked, then open **Docker Desktop** and wait for **"Engine running"** (green, bottom left).
+3. Check in PowerShell:
 ```powershell
 docker --version
 docker compose version
 git --version
 node --version
 ```
-All four must print a version. If Docker Desktop was just installed, start it and wait until it says
-"Engine running". If it will not start: enable virtualization in the BIOS and install WSL 2
-(`wsl --install` in an admin PowerShell, then restart the PC).
+If it complains about WSL: open PowerShell **as Administrator**, run `wsl --install`, restart the PC. Virtualization must be enabled in the BIOS.
+Docker Desktop must be running whenever you use a `docker` command.
 
----------------------------------------------------------------------------------------------
+## STEP 2 - Create the GitHub repository and clone it
 
-## PART 1 - Run the whole store in Docker on your PC (10 min)
-
-1. **Stop** your normal `npm run start:dev` backend (it uses port 3000, Docker needs that port).
-2. Unzip the project to a NEW folder outside your lab repo, for example `D:\Lab13\Nila-Bazaar-FullStack`.
-3. In PowerShell:
-
+1. github.com -> **+** (top right) -> **New repository**. Name `nila-bazaar`, **Public**, do **not** tick "Add a README". **Create repository**.
+2. Copy the HTTPS URL, then in PowerShell:
 ```powershell
-cd D:\Lab13\Nila-Bazaar-FullStack
+mkdir D:\Lab13
+cd D:\Lab13
+git clone https://github.com/YOUR-USERNAME/nila-bazaar.git
+```
+
+## STEP 3 - Copy the project into the cloned folder
+
+1. Extract the zip. In File Explorer turn on **View -> Show -> Hidden items** (the folder `.github` is hidden).
+2. Open the extracted `Nila-Bazaar-FullStack` folder, press **Ctrl+A**, **Ctrl+C**.
+3. Open `D:\Lab13\nila-bazaar` and press **Ctrl+V**.
+
+Copy the **contents**. Afterwards `D:\Lab13\nila-bazaar` must directly contain `backend`, `frontend`, `docker-compose.yml` and the hidden `.github` folder.
+
+## STEP 4 - Run everything in Docker on your PC (10 min)
+
+1. VS Code -> **File -> Open Folder** -> `D:\Lab13\nila-bazaar`.
+2. Stop your normal `npm run start:dev` backend (port 3000 must be free).
+3. **Terminal -> New Terminal**, then:
+```powershell
 docker compose up --build
 ```
+First time: 3 to 6 minutes. Wait for `Nila Bazaar API running on http://localhost:3000`, then open **http://localhost:8080**.
+You do NOT run `npm install`, `setup:env`, `db:migrate` or `db:seed`: Docker does all of it inside the containers.
+4. Stop with **Ctrl+C**, then `docker compose down`.
 
-The first time it downloads images and builds (3 to 6 minutes). Wait until you see
-`Nila Bazaar API running on http://localhost:3000` in the logs.
+If this fails, copy the red text and send it to me. Do not continue until it works.
 
-4. Open **http://localhost:8080**. Log in with the demo buttons (customer, seller, admin).
-5. Stop with `Ctrl + C`, then:
+## STEP 5 - Push to GitHub and run the pipeline (10 min)
 
+In the same terminal:
 ```powershell
-docker compose down          # stops it, keeps the database
-docker compose down -v       # stops it AND deletes the database
-```
-
-Useful: `docker compose ps` (what is running), `docker compose logs backend` (backend messages).
-
----------------------------------------------------------------------------------------------
-
-## PART 2 - Put the project on GitHub and run the pipeline (10 min)
-
-The pipeline file must be at the **root of the repository**, so this project gets its own repository.
-
-1. On github.com click **New repository**. Name: `nila-bazaar`. **Public**. Do NOT add a README. Create.
-2. In PowerShell (inside `D:\Lab13\Nila-Bazaar-FullStack`):
-
-```powershell
-git init
 git add .
 git commit -m "Add Docker images and CI/CD pipeline for Nila Bazaar"
-git branch -M main
-git remote add origin https://github.com/YOUR-USERNAME/nila-bazaar.git
 git push -u origin main
 ```
+(First time only, if Git asks who you are: `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`.
+If it says the branch is `master`: `git branch -M main` and push again.)
 
-3. On GitHub open the **Actions** tab. The run **CI/CD Pipeline** starts by itself (5 to 10 minutes).
-   Jobs 1 to 4 must turn green. Job 5 (Deploy) shows a warning "hook is not set, skipping" and still
-   passes. That is correct, we add the hooks in Part 3.
-   If a job is red, click it, copy the red text and send it to me.
+Open your repo on github.com -> **Actions** tab -> **CI/CD Pipeline**. Wait 8 to 15 minutes.
+All 6 jobs must turn green. Job 6 "check the live site" will say it is skipped (warning), that is correct for now.
 
-4. **Make the images public** (so Render can download them without a password):
-   GitHub -> your profile picture -> **Your profile** -> **Packages** tab. For BOTH
-   `nila-bazaar-backend` and `nila-bazaar-frontend`:
-   open the package -> **Package settings** (right side) -> bottom **Danger Zone** ->
-   **Change visibility** -> **Public** -> type the package name to confirm.
+When job 5 is green, GitHub has a new branch called **release** (repo page -> branch dropdown). SnapDeploy will watch it.
 
----------------------------------------------------------------------------------------------
+## STEP 6 - Free database on Neon (5 min)
 
-## PART 3 - Free hosting on Render (25 min)
+1. Go to **console.neon.tech/signup** and sign in with GitHub or Google (no card).
+2. **Create project**: name `nila-bazaar`, keep the defaults, region: the closest one (for Pakistan, Singapore or Frankfurt). Create.
+3. Click **Connect**. Turn **OFF** "Connection pooling" (use the direct connection).
+4. Copy the connection string. It looks like
+   `postgresql://neondb_owner:xxxx@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require`
+   Paste it as it is (the `?sslmode=...` part may stay). Keep it secret: do not put it in GitHub or in screenshots.
 
-Render's free web services sleep after 15 minutes without visitors and need about 1 minute to wake up.
-The free database is deleted 30 days after it is created.
+## STEP 7 - Run the two containers on SnapDeploy (25 min)
 
-**3.1 Account** - go to render.com -> **Get Started** -> sign in with GitHub.
-(If Render asks for a card here, see "If Render asks for a card" at the bottom.)
+SnapDeploy builds the two Dockerfiles from your repository and runs them. Free plan: 4 containers, 512 MB each,
+sleeps after 15 minutes without visitors (first visit after that takes 60 to 90 seconds), **5 deploys in any 12 hours**.
 
-**3.2 Database** - **New +** -> **Postgres**
-- Name: `nila-bazaar-db`, Region: pick one (remember it, use the same everywhere), Instance type: **Free** -> Create Database.
-- When it is ready, copy the **Internal Database URL** (it starts with `postgresql://`).
+1. Go to **snapdeploy.dev/register**, create the account (no card) and **connect GitHub** when asked
+   (allow access to the `nila-bazaar` repository).
+2. Make two random secrets (run the command twice, keep both results):
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-**3.3 Backend** - **New +** -> **Web Service** -> **Existing Image** (not "Git repository")
-- Image URL: `ghcr.io/YOUR-GITHUB-USERNAME-IN-LOWER-CASE/nila-bazaar-backend:latest` -> Connect
-- Name: `nila-bazaar-api`, Region: **same as the database**, Instance type: **Free**
-- Environment variables (Add Environment Variable):
+**7.1 Backend container** - deploy a new app **from GitHub**:
+
+| Setting | Value |
+|---|---|
+| Repository | `nila-bazaar` |
+| Branch | **`release`** (not main) |
+| Advanced options -> Root directory | `backend` |
+| Name | `nila-bazaar-api` (SnapDeploy may add a few characters to the end) |
+| Size | the free one (512 MB) |
+| Port | leave on automatic (the Dockerfile says 3000) |
+
+Environment variables (add exactly these; ignore any others it suggests such as `DB_HOST`):
 
 | Key | Value |
 |---|---|
-| `DATABASE_URL` | the Internal Database URL from 3.2 |
-| `JWT_ACCESS_SECRET` | a random text (see below) |
-| `JWT_REFRESH_SECRET` | a DIFFERENT random text |
+| `DATABASE_URL` | the Neon connection string from step 6 |
+| `JWT_ACCESS_SECRET` | the first random secret |
+| `JWT_REFRESH_SECRET` | the second random secret (different) |
 | `RUN_SEED` | `true` |
 
-  Create two random secrets (run twice, use one for each):
-  ```powershell
-  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-  ```
-- **Deploy Web Service**. Wait for the log line `Nila Bazaar API running`.
-- Settings -> **Health Check Path** -> `/` -> Save.
-- Copy the service URL, like `https://nila-bazaar-api-xxxx.onrender.com`. Open it: you should see a welcome JSON.
-  Also open `.../products` to see the products.
+Deploy. Wait 3 to 6 minutes until it is **RUNNING**. Open the container URL
+(like `https://nila-bazaar-api-xxxxx.containers.snapdeploy.app`): you must see a welcome message in JSON.
+Also open `.../products`: you must see the products. **Copy this backend URL.**
 
-**3.4 Frontend** - **New +** -> **Web Service** -> **Existing Image**
-- Image URL: `ghcr.io/YOUR-GITHUB-USERNAME-IN-LOWER-CASE/nila-bazaar-frontend:latest`
-- Name: `nila-bazaar-web`, same region, Instance type: **Free**
-- Environment variable: `API_URL` = the backend URL from 3.3 (no `/` at the end)
-- **Deploy Web Service**, then Settings -> Health Check Path -> `/`.
-- Copy this URL. **This is your deployed URL** for the submission. Open it and log in.
+**7.2 Frontend container** - deploy a second app from GitHub:
 
-**3.5 Connect the pipeline to Render (CD)**
-- On each of the two Render services: **Settings** -> **Deploy Hook** -> copy the URL.
-- GitHub repo -> **Settings** -> **Secrets and variables** -> **Actions**:
-  - tab **Secrets** -> New repository secret:
-    `RENDER_BACKEND_DEPLOY_HOOK` = backend hook URL, `RENDER_FRONTEND_DEPLOY_HOOK` = frontend hook URL
-  - tab **Variables** -> New repository variable:
-    `BACKEND_URL` = backend URL, `FRONTEND_URL` = frontend URL
+| Setting | Value |
+|---|---|
+| Repository / Branch | `nila-bazaar` / **`release`** |
+| Advanced options -> Root directory | `frontend` |
+| Name | `nila-bazaar-web` |
+| Size / Port | free size, port automatic (the Dockerfile says 80) |
 
-**3.6 Test the full pipeline**
+Environment variable: `API_URL` = the backend URL from 7.1 (starts with `https://`, no `/` at the end).
+(If you forgot it, add it later in the container settings; it applies with a quick restart, no rebuild.)
+
+Deploy, wait until **RUNNING**, open the URL, log in with the demo buttons. **This URL is your deployed URL for the submission.**
+
+## STEP 8 - Tell the pipeline the two URLs (2 min)
+
+GitHub repo -> **Settings** -> **Secrets and variables** -> **Actions** -> tab **Variables** -> **New repository variable**:
+`BACKEND_URL` = backend URL, `FRONTEND_URL` = frontend URL. (No secrets are needed in GitHub.)
+
+## STEP 9 - Test the whole pipeline once more
+
 ```powershell
-git commit --allow-empty -m "Trigger deploy"
+git commit --allow-empty -m "Trigger the pipeline"
 git push
 ```
-In GitHub Actions all 5 jobs must be green, and in Render you will see a new deploy start by itself.
-After about 2 minutes the website runs the new image.
-(You can also use Actions -> CI/CD Pipeline -> **Run workflow**.)
+Actions: all 6 jobs green (job 6 now really checks your live backend). A few minutes later SnapDeploy shows a new deployment of both containers.
+
+**Watch the deploy limit:** every push to `main` moves `release`, and that rebuilds BOTH containers (2 deploys). The free plan allows
+5 deploys in 12 hours (failed builds count). Do not push more than twice in 12 hours once the site is deployed. Push only when needed.
 
 ---------------------------------------------------------------------------------------------
 
-## PART 4 - What to submit
+## What to submit
 
-1. **Deployed URL**: the frontend URL from 3.4 (`https://nila-bazaar-web-xxxx.onrender.com`)
+1. **Deployed URL**: the frontend URL from step 7.2
 2. **GitHub repository URL**: `https://github.com/YOUR-USERNAME/nila-bazaar`
-3. **Configurations**: they are all in the repository:
-   `backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`,
-   `.github/workflows/ci-cd.yml`, and the file `CONFIGURATION.md` (explains each one).
-4. Screenshots (take them while it works): green Actions run with the 5 jobs, the Packages page with the 2 images,
-   the Render dashboard with the 3 services, the running website.
+3. **Configurations** (all in the repo): `backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`,
+   `.github/workflows/ci-cd.yml`, `CONFIGURATION.md`
+4. Screenshots: green Actions run (6 jobs), the SnapDeploy dashboard with 2 running containers, the Neon project, the live website.
 
-Before showing the website: open the backend URL once so it wakes up (the first load takes about a minute).
+**Before showing the site:** open the backend URL first and wait until you see the JSON, then open the frontend
+(free containers sleep, and the shop needs the backend awake).
 
 ---------------------------------------------------------------------------------------------
 
@@ -163,17 +175,14 @@ Before showing the website: open the backend URL once so it wakes up (the first 
 
 | Problem | Fix |
 |---|---|
-| Docker Desktop does not start | enable virtualization in BIOS, `wsl --install`, restart the PC |
-| `port is already allocated` (3000 or 8080) | stop the other program: close `npm run start:dev` or any old `docker compose` |
-| `docker compose up` stops because backend failed | `docker compose logs backend` and send me the text |
-| Actions job is red | click the job, copy the red lines and send them to me |
-| Render says `No public image found` / cannot pull | the package is still private: do Part 2 step 4 |
-| Website opens but products do not load | backend asleep (open the backend URL, wait 1 minute) or `API_URL` on the frontend service is wrong (needs `https://`, no `/` at the end) |
-| Backend log: `JWT_ACCESS_SECRET` error | the two secrets are missing, too short (less than 32 characters) or identical |
-| Backend log: cannot connect to the database | use the **Internal** Database URL and put the database and backend in the same region |
-| Everything worked, a month later the backend crashes | the free Render database expires after 30 days: create a new free database, change `DATABASE_URL`, redeploy (the demo data is added again) |
-
-### If Render asks for a card
-Render says no card is needed, but some accounts get an extra verification. Do not enter a card you do not want to use.
-Tell me, and we will move the database to Neon (free, no card, no 30 day expiry; the backend already supports it with
-`DATABASE_URL` and `DB_SSL=true`) and look at another free host for the two images.
+| Docker Desktop does not start | enable virtualization in BIOS, `wsl --install` (admin PowerShell), restart the PC |
+| `port is already allocated` | close `npm run start:dev` and any old `docker compose` |
+| `docker compose up` stops because the backend failed | `docker compose logs backend` and send me the text |
+| Actions job is red | click the job, copy the red lines, send them to me |
+| No `release` branch on GitHub | job 5 did not run: jobs 1 to 4 must be green and you must push to `main` |
+| SnapDeploy build failed | open the deployment, read the top error line and the build log tail, send it to me |
+| Backend log says `JWT_ACCESS_SECRET` error | the two secrets are missing, shorter than 32 characters or identical |
+| Backend log says it cannot connect to the database | check `DATABASE_URL` (paste it again from Neon, direct connection, no quotes) |
+| Website opens, products do not load | the backend is asleep or `API_URL` is wrong: open the backend URL first and wait for the JSON, check `API_URL` has `https://` and no `/` at the end |
+| `DEPLOY_CAP_REACHED` / 429 on SnapDeploy | the free limit of 5 deploys per 12 hours is used: wait until it resets |
+| First visit takes a minute | normal: free containers (and the free Neon database after 5 minutes idle) wake up on the first request |

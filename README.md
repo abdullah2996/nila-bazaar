@@ -1,6 +1,6 @@
 # Nila Bazaar - Full Stack (React + NestJS + PostgreSQL)
 
-> **Lab 13 (Docker + CI/CD):** see `DEPLOYMENT.md` for the step by step guide and `CONFIGURATION.md` for the configuration summary.
+> **Lab 13 (Docker + CI/CD):** see `DEPLOYMENT.md` for the step by step guide (free hosting: Neon + SnapDeploy) and `CONFIGURATION.md` for the configuration summary.
 > Quick start with Docker: `docker compose up --build`, then open http://localhost:8080
 
 ```

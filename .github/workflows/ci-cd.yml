@@ -1,7 +1,7 @@
 name: CI/CD Pipeline
 
 # When does it run?
-#   push to main     -> test, build images, push images to GHCR, deploy
+#   push to main     -> test, build images, push images to GHCR, release (deploy)
 #   pull request     -> test and build images (nothing is pushed or deployed)
 #   manual           -> "Run workflow" button on the Actions tab
 on:
@@ -199,10 +199,29 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   # ---------------------------------------------------------------- 5
-  deploy:
-    name: Deploy to Render
+  release:
+    name: Deploy - release the tested commit
     needs: docker-publish
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # lets the job move the release branch
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      # SnapDeploy watches the "release" branch and builds + deploys the Dockerfiles in backend/ and frontend/
+      # every time it moves. Because this job only runs after jobs 1 to 4 passed,
+      # code that fails a test is never deployed.
+      - name: Move the release branch to this tested commit
+        run: |
+          git push --force origin "${GITHUB_SHA}:refs/heads/release"
+          echo "The release branch now points to ${GITHUB_SHA}. SnapDeploy starts building."
+
+  # ---------------------------------------------------------------- 6
+  verify:
+    name: Deploy - check the live site
+    needs: release
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -211,28 +230,13 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v4
 
-      - name: Set up Node.js (for the post-deploy check)
+      - name: Set up Node.js (for the check script)
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Deploy the backend image
-        env:
-          HOOK: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK }}
-        run: |
-          if [ -z "$HOOK" ]; then echo "::warning::RENDER_BACKEND_DEPLOY_HOOK is not set, skipping"; exit 0; fi
-          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
-          curl -fsS "${HOOK}&imgURL=ghcr.io%2F${OWNER}%2Fnila-bazaar-backend%3A${GITHUB_SHA}"
-          echo "Backend deploy started for image tag ${GITHUB_SHA}"
-
-      - name: Deploy the frontend image
-        env:
-          HOOK: ${{ secrets.RENDER_FRONTEND_DEPLOY_HOOK }}
-        run: |
-          if [ -z "$HOOK" ]; then echo "::warning::RENDER_FRONTEND_DEPLOY_HOOK is not set, skipping"; exit 0; fi
-          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
-          curl -fsS "${HOOK}&imgURL=ghcr.io%2F${OWNER}%2Fnila-bazaar-frontend%3A${GITHUB_SHA}"
-          echo "Frontend deploy started for image tag ${GITHUB_SHA}"
+      - name: Give SnapDeploy time to build and start the new version
+        run: sleep 240
 
       - name: Check that the deployed backend answers
         env:
