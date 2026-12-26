@@ -205,18 +205,31 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: write          # lets the job move the release branch
+      contents: write          # lets the job move the release branches
     steps:
       - name: Get the code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      # SnapDeploy watches the "release" branch and builds + deploys the Dockerfiles in backend/ and frontend/
-      # every time it moves. Because this job only runs after jobs 1 to 4 passed,
-      # code that fails a test is never deployed.
-      - name: Move the release branch to this tested commit
+      # SnapDeploy links one branch to one container:
+      #   branch "release"     -> backend container  (root directory: backend)
+      #   branch "release-web" -> frontend container (root directory: frontend)
+      # A branch is moved only when the code inside its folder changed, so a change in one
+      # part does not rebuild the other and the free deploy limit lasts longer.
+      # This job only runs after jobs 1 to 4 passed, so code that fails a test is never deployed.
+      - name: Move the release branches to this tested commit
         run: |
-          git push --force origin "${GITHUB_SHA}:refs/heads/release"
-          echo "The release branch now points to ${GITHUB_SHA}. SnapDeploy starts building."
+          for pair in "backend:release" "frontend:release-web"; do
+            dir="${pair%%:*}"
+            branch="${pair##*:}"
+            if git fetch --quiet origin "$branch" 2>/dev/null && git diff --quiet FETCH_HEAD HEAD -- "$dir"; then
+              echo "$dir has not changed since the last release, branch $branch stays where it is"
+            else
+              git push --force origin "${GITHUB_SHA}:refs/heads/${branch}"
+              echo "branch $branch now points to ${GITHUB_SHA}. SnapDeploy starts building $dir."
+            fi
+          done
 
   # ---------------------------------------------------------------- 6
   verify:
